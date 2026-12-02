@@ -1,0 +1,224 @@
+// Form1.cs - ЛР1, варіант 9: об'єкт ComboBox,
+// таймери змінюють його розмір і відносне розтягування
+using System;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace Lab1ComboBox
+{
+    public partial class Form1 : Form
+    {
+        // ----- елементи інтерфейсу -----
+        private Panel panel;            // контейнер, відносно якого розтягується ComboBox
+        private ComboBox comboBox;      // об'єкт, властивості якого змінюються
+        private Label infoLabel;        // поточні значення властивостей
+        private Button startButton;
+        private Button stopButton;
+
+        // ----- три таймери: кожен змінює свою властивість -----
+        private System.Windows.Forms.Timer timerWidth = new System.Windows.Forms.Timer();   // ширина
+        private System.Windows.Forms.Timer timerHeight = new System.Windows.Forms.Timer();  // висота (через розмір шрифту)
+        private System.Windows.Forms.Timer timerStretch = new System.Windows.Forms.Timer(); // розтягування (Dock)
+
+        // ----- параметри, які читаються з файлу settings.txt -----
+        private int widthInterval = 200;    // інтервал таймера ширини, мс
+        private int minWidth = 80;          // найменша ширина, пікселі
+        private int maxWidth = 300;         // найбільша ширина, пікселі
+        private int widthStep = 10;         // крок зміни ширини
+        private int heightInterval = 600;   // інтервал таймера висоти, мс
+        private int minFont = 8;            // найменший розмір шрифту
+        private int maxFont = 20;           // найбільший розмір шрифту
+        private int stretchInterval = 3000; // інтервал таймера розтягування, мс
+
+        // ----- допоміжні змінні -----
+        private int widthDirection = 1;     // 1 - збільшення, -1 - зменшення
+        private int fontDirection = 1;
+        private int fontSize;
+        private StreamWriter log;           // файл log.txt з результатами
+
+        public Form1()
+        {
+            InitializeComponent();
+            ReadSettings();
+            CreateControls();
+
+            // налаштування таймерів
+            timerWidth.Interval = widthInterval;
+            timerHeight.Interval = heightInterval;
+            timerStretch.Interval = stretchInterval;
+            timerWidth.Tick += TimerWidth_Tick;
+            timerHeight.Tick += TimerHeight_Tick;
+            timerStretch.Tick += TimerStretch_Tick;
+
+            // файл для запису результатів
+            log = new StreamWriter(Path.Combine(Application.StartupPath, "log.txt"));
+            WriteLog("Program started");
+            ShowInfo();
+        }
+
+        // читання параметрів з файлу settings.txt
+        // (у кожному рядку: число, після нього - коментар)
+        private void ReadSettings()
+        {
+            string fileName = Path.Combine(Application.StartupPath, "settings.txt");
+            if (!File.Exists(fileName))
+            {
+                // якщо файлу немає - створюємо його зі значеннями за замовчуванням
+                File.WriteAllLines(fileName, new string[] {
+                    "200   width timer interval, ms",
+                    "80    min width, px",
+                    "300   max width, px",
+                    "10    width step, px",
+                    "600   height (font) timer interval, ms",
+                    "8     min font size",
+                    "20    max font size",
+                    "3000  stretch timer interval, ms" });
+            }
+            string[] lines = File.ReadAllLines(fileName);
+            int[] v = new int[8];
+            for (int i = 0; i < 8; i++)
+                v[i] = int.Parse(lines[i].Split(' ')[0]);
+            widthInterval = v[0];
+            minWidth = v[1];
+            maxWidth = v[2];
+            widthStep = v[3];
+            heightInterval = v[4];
+            minFont = v[5];
+            maxFont = v[6];
+            stretchInterval = v[7];
+            fontSize = minFont;
+        }
+
+        // створення елементів інтерфейсу
+        private void CreateControls()
+        {
+            Text = "Lab 1 - ComboBox and Timer (variant 9)";
+            ClientSize = new Size(480, 300);
+
+            panel = new Panel();
+            panel.Location = new Point(20, 20);
+            panel.Size = new Size(440, 120);
+            panel.BorderStyle = BorderStyle.FixedSingle;
+            Controls.Add(panel);
+
+            comboBox = new ComboBox();
+            comboBox.Items.AddRange(new object[] { "Kyiv", "Lviv", "Ivano-Frankivsk" });
+            comboBox.SelectedIndex = 0;
+            comboBox.Location = new Point(10, 10);
+            comboBox.Width = minWidth;
+            comboBox.Font = new Font("Segoe UI", fontSize);
+            panel.Controls.Add(comboBox);
+
+            infoLabel = new Label();
+            infoLabel.Location = new Point(20, 150);
+            infoLabel.Size = new Size(440, 80);
+            Controls.Add(infoLabel);
+
+            startButton = new Button();
+            startButton.Text = "Start";
+            startButton.Location = new Point(20, 245);
+            startButton.Click += StartButton_Click;
+            Controls.Add(startButton);
+
+            stopButton = new Button();
+            stopButton.Text = "Stop";
+            stopButton.Location = new Point(110, 245);
+            stopButton.Click += StopButton_Click;
+            Controls.Add(stopButton);
+
+            FormClosing += Form1_FormClosing;
+        }
+
+        // таймер 1: змінює ширину (Width) - збільшує до максимуму, потім зменшує
+        private void TimerWidth_Tick(object sender, EventArgs e)
+        {
+            // у розтягнутому стані ширину визначає панель, тому не змінюємо її
+            if (comboBox.Dock == DockStyle.Top)
+                return;
+            int newWidth = comboBox.Width + widthDirection * widthStep;
+            if (newWidth >= maxWidth)
+            {
+                newWidth = maxWidth;
+                widthDirection = -1;
+                WriteLog("Width reached maximum: " + maxWidth);
+            }
+            if (newWidth <= minWidth)
+            {
+                newWidth = minWidth;
+                widthDirection = 1;
+                WriteLog("Width reached minimum: " + minWidth);
+            }
+            comboBox.Width = newWidth;
+            ShowInfo();
+        }
+
+        // таймер 2: змінює висоту - висота ComboBox залежить від розміру шрифту
+        private void TimerHeight_Tick(object sender, EventArgs e)
+        {
+            fontSize += fontDirection * 2;
+            if (fontSize >= maxFont) { fontSize = maxFont; fontDirection = -1; }
+            if (fontSize <= minFont) { fontSize = minFont; fontDirection = 1; }
+            comboBox.Font = new Font("Segoe UI", fontSize);
+            WriteLog("Font size = " + fontSize + ", Height = " + comboBox.Height);
+            ShowInfo();
+        }
+
+        // таймер 3: відносне розтягування - перемикає Dock
+        // None - звичайний розмір, Top - розтягнутий на всю ширину панелі
+        private void TimerStretch_Tick(object sender, EventArgs e)
+        {
+            if (comboBox.Dock == DockStyle.None)
+                comboBox.Dock = DockStyle.Top;
+            else
+            {
+                comboBox.Dock = DockStyle.None;
+                comboBox.Location = new Point(10, 10);
+            }
+            WriteLog("Dock = " + comboBox.Dock + ", Width = " + comboBox.Width);
+            ShowInfo();
+        }
+
+        private void StartButton_Click(object sender, EventArgs e)
+        {
+            timerWidth.Start();
+            timerHeight.Start();
+            timerStretch.Start();
+            WriteLog("Timers started");
+        }
+
+        private void StopButton_Click(object sender, EventArgs e)
+        {
+            timerWidth.Stop();
+            timerHeight.Stop();
+            timerStretch.Stop();
+            WriteLog("Timers stopped");
+        }
+
+        // вивід поточних значень властивостей на форму
+        private void ShowInfo()
+        {
+            string stretch;
+            if (comboBox.Dock == DockStyle.Top)
+                stretch = "stretched to panel width (Dock = Top)";
+            else
+                stretch = "normal (Dock = None)";
+            infoLabel.Text = "Width: " + comboBox.Width + " px\n" +
+                             "Height: " + comboBox.Height + " px (font " + fontSize + ")\n" +
+                             "Stretching: " + stretch;
+        }
+
+        // запис рядка у файл log.txt з поточним часом
+        private void WriteLog(string text)
+        {
+            log.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + "  " + text);
+            log.Flush();
+        }
+
+        private void Form1_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            WriteLog("Program closed");
+            log.Close();
+        }
+    }
+}
